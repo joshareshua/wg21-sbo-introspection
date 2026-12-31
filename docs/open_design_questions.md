@@ -2,6 +2,8 @@
 
 Stage 1 does not choose an API. This note records the technical questions that a later design must answer, and why each question is forced by the standard or by implementation practice.
 
+**Correction (2026-12-31).** Section 6.3 previously claimed that moving a `std::function` may throw `bad_alloc` unless the target is a function pointer or `reference_wrapper`. That claim described C++17-era wording. Since C++20, [func.wrap.func.con] declares `function(function&& f) noexcept` and gives the move constructor no Throws clause. The corrected text is below. See also the Stage 2 review notes in `api_design.md`.
+
 The provisional spelling `std::fits_inline_storage_v<Wrapper, T>` is used only as a placeholder.
 
 ---
@@ -207,11 +209,24 @@ If the trait is `true`, construction can still throw if `T`’s constructor thro
 
 ### 6.3 Why implementations refuse some small types
 
-The `noexcept` move of the wrapper is the reason `std::any` and the C++23/26 callable wrappers mention nothrow-move. `std::function` has the same `noexcept` move, but its wording does not mention nothrow-move; implementations invented their own gates.
+**Verified.** Current draft [func.wrap.func.general] declares `function(function&&) noexcept`. [func.wrap.func.con] gives that constructor postconditions and recommended practice, and **no** Throws clause. The same `noexcept` move constructor appears in C++20 [N4868 func.wrap.func.con](https://timsong-cpp.github.io/cppwp/n4868/func.wrap.func.con). P0771R1 was applied to the C++ working paper at the November 2018 San Diego meeting ([N4802](https://www.open-std.org/JTC1/SC22/WG21/docs/papers/2019/n4802.pdf), LWG Motion 16). The adopted draft change added `noexcept` to the move constructor and deleted the previous Throws clause ([cplusplus/draft#2466](https://github.com/cplusplus/draft/pull/2466)).
 
-**Question.** If the trait is `true`, must the implementation also guarantee that moving the wrapper relocates the target without allocating? Users will assume that. The current standard does not fully specify it: moving a `std::function` may throw `bad_alloc` unless the target is a function pointer or `reference_wrapper`.
+The pre-C++20 Throws clause, retained for C++17 by LWG 2565, allowed the move constructor to throw `bad_alloc` or an exception from the stored callable unless the target was a function pointer or `reference_wrapper`. That rule is **not** current wording.
 
-This is a wording trap. “Construction does not allocate” does not automatically mean “move does not allocate”. For inline storage, a throwing relocate is exactly what implementations are trying to avoid.
+Related current facts, which must not be collapsed into the move-constructor rule:
+
+- Copy construction of `std::function` may still throw `bad_alloc` or an exception from the target’s copy constructor, except for function pointers and `reference_wrapper`.
+- Construction of `std::function` from `F` may still throw `bad_alloc` or an exception from initializing the target, except when `decay_t<F>` is a function pointer or `reference_wrapper`.
+- `function& operator=(function&&)` is **not** declared `noexcept`. P0771R1 removed a proposed `noexcept` move-assignment because allocator-aware assignment could copy.
+- `std::any`, `std::move_only_function`, and `std::copyable_function` also declare `noexcept` move constructors.
+
+Because the `std::function` move constructor is unconditionally `noexcept`, an implementation cannot let relocation of an inline target throw: a throw from a `noexcept` function calls `std::terminate`. Implementations meet that requirement in different ways. libc++ ABI v1 relocates a small `std::function` target by **nothrow copy**. libstdc++ stores only trivially copyable targets inline and relocates them as bytes. MSVC gates `std::function` SBO on nothrow **move**. A throwing-move type can therefore still be stored inline if the implementation relocates it by a nothrow copy or a trivial copy. The Stage 1 probe type used for “throwing move” also had a throwing copy constructor, so it does not independently measure that case.
+
+`std::any` and the C++23/26 callable wrappers mention nothrow-move in their SBO text. `std::function` wording does not mention nothrow-move; implementations invented their own gates.
+
+**Question.** If the trait is `true`, must the implementation also guarantee that moving the wrapper relocates the target without allocating separate storage for that target? Users will assume that. For inline storage, a throwing relocate is exactly what implementations are trying to avoid, because the wrapper move is `noexcept`. Separate from that, construction of `std::function` from `F` may still throw `bad_alloc` when the implementation chooses external storage.
+
+This remains a wording trap. “Construction does not allocate storage for the target” does not automatically specify every later operation. The Stage 2 design treats a `true` result as a guarantee about the stored target’s location, including that copy and move of a wrapper holding such a target do not allocate storage for the target.
 
 ---
 

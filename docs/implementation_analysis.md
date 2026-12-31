@@ -2,6 +2,8 @@
 
 This note records how current standard libraries decide whether an owning wrapper stores its target inline. It is Stage 1 research. It does **not** implement or specify `std::fits_inline_storage_v`.
 
+**Correction (2026-12-31).** Section 12 previously over-generalized `std::function` exception rules and treated “throwing-move type stored inline” as always incorrect. Current wording makes the `std::function` **move constructor** `noexcept` with no Throws clause; construction from `F` and copy construction may still throw `bad_alloc`. libc++ ABI v1 can store a throwing-move target inline when copy is nothrow, because it relocates by copy. The Stage 1 “throwing move” probe type also had a throwing copy constructor. Section 2.2 and Section 12 are corrected below.
+
 **Do not treat `sizeof(Wrapper)` or `sizeof(T)` as the eligibility rule.** Every implementation examined uses a compile-time predicate that also inspects alignment and type properties. Several implementations store an internal wrapper object, not the user’s `T`.
 
 ---
@@ -63,11 +65,11 @@ SBO is an optimization, not a semantic requirement, except for the `std::any` ru
 
 ### 2.2 Why move and copy exception specifications matter
 
-`std::function`’s move constructor is `noexcept`. `std::any`’s move constructor is `noexcept`. `move_only_function`’s move constructor is `noexcept`.
+**Verified.** Current draft wording declares the move constructors of `std::function`, `std::any`, `std::move_only_function`, and `std::copyable_function` as `noexcept`. For `std::function`, that has been true since C++20 (P0771R1). The `std::function` move constructor has no Throws clause. Copy construction of `std::function`, and construction of `std::function` from `F`, may still throw `bad_alloc`.
 
-If the target lives inside the wrapper, moving the wrapper must relocate the target. If that relocation can throw, the wrapper cannot honour `noexcept`. Implementations therefore refuse SBO unless relocation is known not to throw.
+If the target lives inside the wrapper, moving the wrapper must relocate the target. If that relocation can throw, the wrapper cannot honour `noexcept`: a throw from a `noexcept` function calls `std::terminate`. Implementations therefore refuse SBO unless **the relocation operation they actually use** is known not to throw. That operation is not always the target’s move constructor.
 
-There are three common ways to make relocation non-throwing:
+Common ways to make relocation non-throwing include:
 
 | Strategy | Typical requirement | Who uses it |
 | --- | --- | --- |
@@ -181,6 +183,8 @@ On ABI v1, moving a small `std::function` does not steal the inline object. It c
 | small type with throwing copy | 1 |
 | small type with throwing move | 1 |
 | alignment 16 or 32 | 1 |
+
+The probe type used for “throwing move” also had a throwing copy constructor. libc++ ABI v1 gates SBO on nothrow **copy**, so that row does not independently show that a throwing-move / nothrow-copy type would allocate.
 
 `Blob<16>` fitting is explained by the stored object being `__func`, not `Blob`: vptr (8) + 16 bytes = 24, which equals the buffer size. `Blob<17>` becomes size 24 after padding, plus vptr, which exceeds 24.
 
@@ -372,6 +376,8 @@ Trivial copyability is stronger than nothrow-copy. A type with a user-provided b
 | small type with throwing copy | 1 |
 | small type with throwing move | 1 |
 | alignment 16 or 32 | 1 |
+
+The probe type used for “throwing move” also had a throwing copy constructor. libstdc++ gates `std::function` SBO on trivial copyability, so that row does not independently isolate the move constructor.
 
 `Blob<16>` fits here and also fitted in libc++ ABI v1, but for different reasons. The same 16-byte object would be expected to fit in libc++ ABI v2 as well, because ABI v2 also has a 16-byte buffer and stores the callable directly. That ABI v2 expectation is **source-based, not measured**.
 
@@ -624,9 +630,9 @@ Assignment is typically construct-and-swap or equivalent, so it has the same all
 ## 12. Exception safety notes relevant to a trait
 
 - If SBO is used, construction of the wrapper can still throw if construction of `T` throws. The trait’s guarantee is about allocation of target storage, not about `noexcept`.
-- If SBO is not used, construction may throw `bad_alloc` even when `T`’s constructor is noexcept.
-- `std::function` construction is required to be non-throwing only for function pointers and `reference_wrapper`. A trait could be true for other types as well; those constructions are still allowed to throw if `T` throws.
-- Because several wrappers move as `noexcept`, a library that stored a throwing-move type inline would be incorrect. The trait must not report true in that case unless the implementation actually does it and still meets the exception specification. No examined implementation did that.
+- If SBO is not used, construction of `std::function` from `F` may throw `bad_alloc` even when `T`’s constructor is noexcept. The same permission exists for `move_only_function` and `copyable_function`, except for function pointers and `reference_wrapper`. `std::any` Throws clauses currently mention only exceptions from `VT`; LWG 3416 records that those clauses omit allocation.
+- **Verified.** Construction of `std::function` from `F` is required to be non-throwing only for function pointers and `reference_wrapper`. Copy construction has the same special case. The **move constructor** of `std::function` is unconditionally `noexcept` since C++20 and has no Throws clause. A trait can be true for types other than function pointers and `reference_wrapper`; those constructions from `F` are still allowed to throw if `T` throws.
+- Because the wrapper move constructors are `noexcept`, an implementation cannot let **relocation of an inline target** throw. That does not mean every throwing-move type is excluded from SBO. libc++ ABI v1 relocates small `std::function` targets by nothrow copy, so a throwing-move type can be stored inline if copy is nothrow. The Stage 1 “throwing move” probe type also had a throwing copy constructor, so the observed allocation on libc++ and libstdc++ `std::function` is explained by those libraries’ copy / trivial-copy gates. The trait must report the implementation’s actual decision, including whichever relocation strategy that implementation uses.
 
 ---
 

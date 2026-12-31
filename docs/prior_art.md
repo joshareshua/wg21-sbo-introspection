@@ -2,6 +2,8 @@
 
 This note records Stage 1 research into existing WG21 papers, mailing-list discussion, and related facilities. It does **not** propose an API.
 
+**Correction (2026-12-31).** Section 2.1 previously summarized `std::function` Throws rules without distinguishing the move constructor. Since C++20 the move constructor is `noexcept` and has no Throws clause. Section 2.2’s “because” sentence is an inference from the `noexcept` move, not a rationale stated in the standard. Both points are corrected below.
+
 **Verification policy.** A finding is marked **verified** when it was read from a primary source (paper PDF/HTML, standard draft, mailing-list archive, or library source). A finding is marked **unverified** when it came only from a secondary summary, a search snippet, or an inaccessible document. Assumptions are labelled as such.
 
 Research date: 2026-12-30.
@@ -32,11 +34,14 @@ The names SBO (small buffer optimization) and SOO (small object optimization) ar
 
 - Copy construction, move construction, and construction from `F` all carry the same *Recommended practice*: implementations should avoid dynamically allocated memory for small callable objects, “for example, where `f`’s target is an object holding only a pointer or reference to an object and a member function pointer.”
 - Construction from `F` stores `FD = decay_t<F>`.
-- Throws: nothing if `FD` is a `reference_wrapper` specialization or a function pointer; otherwise `bad_alloc` or any exception from initializing the target.
+- Construction from `F` Throws: nothing if `FD` is a `reference_wrapper` specialization or a function pointer; otherwise `bad_alloc` or any exception from initializing the target.
+- Copy construction Throws: nothing if the target is a `reference_wrapper` specialization or a function pointer; otherwise `bad_alloc` or any exception from the target’s copy constructor.
+- **Verified, C++20 and later.** The move constructor is declared `function(function&& f) noexcept`. It has postconditions and the SBO recommended practice, and **no** Throws clause. P0771R1 added that `noexcept` and deleted the previous Throws clause; LWG applied the paper at San Diego in November 2018. C++17 wording, including LWG 2565, had allowed the move constructor to throw `bad_alloc` except for function pointers and `reference_wrapper`.
+- `function& operator=(function&&)` is not declared `noexcept`.
 
 There is no standard trait, nested type, or `constexpr` query that reports whether a given target will be stored inline.
 
-The standard also does **not** require SBO at all. An implementation that always heap-allocates still conforms, provided the throwing rules are met.
+The standard also does **not** require SBO at all. An implementation that always heap-allocates still conforms, provided the throwing rules are met. An implementation that stores a target inline must still honour the `noexcept` move constructor, so relocation of that inline target cannot throw.
 
 ### 2.2 `std::any`
 
@@ -44,7 +49,7 @@ The standard also does **not** require SBO at all. An implementation that always
 
 > Implementations should avoid the use of dynamically allocated memory for a small contained value. However, any such small-object optimization shall only be applied to types `T` for which `is_nothrow_move_constructible_v<T>` is `true`.
 
-This is the only owning wrapper in the current draft that **normatively restricts** which types may use SBO. The restriction exists because `any`’s move constructor is `noexcept`: a throwing move of an inline object cannot be recovered from without violating that guarantee.
+This is the only owning wrapper in the current draft that **normatively restricts** which types may use SBO. **Inference, not a sentence in the standard:** the restriction is explained by `any`’s `noexcept` move constructor. A throwing move of an inline object cannot be recovered from without violating that guarantee. The standard states the nothrow-move restriction; it does not state that rationale in [any.class.general].
 
 ### 2.3 `std::move_only_function` and `std::copyable_function`
 
@@ -53,7 +58,7 @@ This is the only owning wrapper in the current draft that **normatively restrict
 > *Recommended practice:* Implementations should avoid the use of dynamically allocated memory for a small contained value.  
 > *[Note 1:* Such small-object optimization can only be applied to a type `T` for which `is_nothrow_move_constructible_v<T>` is `true`. — *end note]*
 
-Unlike `std::any`, the nothrow-move condition is a note attached to recommended practice, not a hard “shall”. An implementation could theoretically store a throwing-move type inline if it could still meet the wrapper’s exception specification. In practice, every implementation examined in Stage 1 treats nothrow-move (or a stronger property) as a gate.
+Unlike `std::any`, the nothrow-move condition is a note attached to recommended practice, not a hard “shall”. An implementation could theoretically store a throwing-move type inline if it could still meet the wrapper’s `noexcept` move constructor. In practice, every **callable-wrapper** implementation examined in Stage 1 for `move_only_function` / `copyable_function` treats nothrow-move as a gate. That observation does not apply unchanged to `std::function`: libc++ ABI v1 gates `std::function` on nothrow **copy**, because it relocates small targets by copy.
 
 P3574R1 (2026-11-20) proposes `constexpr` for these wrappers and **repeats** the same SBO recommended practice and note. It does not add introspection.  
 Source: [P3574R1](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p3574r1.pdf).
