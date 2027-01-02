@@ -1,0 +1,173 @@
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/__functional/function.h libcxx/include/__functional/function.h
+--- libcxx/include/__functional/function.h	2026-12-31 14:49:30
++++ libcxx/include/__functional/function.h	2026-12-31 15:24:02
+@@ -19,7 +19,9 @@
+ #include <__memory/addressof.h>
+ #include <__type_traits/aligned_storage.h>
+ #include <__type_traits/decay.h>
++#include <__type_traits/fits_inline_storage.h>
+ #include <__type_traits/invoke.h>
++#include <__type_traits/is_object.h>
+ #include <__type_traits/is_scalar.h>
+ #include <__type_traits/is_trivially_constructible.h>
+ #include <__type_traits/is_trivially_destructible.h>
+@@ -186,6 +188,11 @@
+ template <class _Fp>
+ class __value_func;
+ 
++template <class _Fp, class _Fun>
++inline constexpr bool __value_func_fits_inline =
++    sizeof(_Fun) <= sizeof(typename aligned_storage<3 * sizeof(void*)>::type) &&
++    is_nothrow_copy_constructible<_Fp>::value;
++
+ template <class _Rp, class... _ArgTypes>
+ class __value_func<_Rp(_ArgTypes...)> {
+   _LIBCPP_SUPPRESS_DEPRECATED_PUSH
+@@ -207,7 +214,7 @@
+     if (__function::__is_null(__f))
+       return;
+ 
+-    if (sizeof(_Fun) <= sizeof(__buf_) && is_nothrow_copy_constructible<_Fp>::value) {
++    if (__value_func_fits_inline<_Fp, _Fun>) {
+       __f_ = ::new (std::addressof(__buf_)) _Fun(std::move(__f));
+     } else {
+       __f_ = new _Fun(std::move(__f));
+@@ -803,6 +810,27 @@
+ inline _LIBCPP_HIDE_FROM_ABI void swap(function<_Rp(_ArgTypes...)>& __x, function<_Rp(_ArgTypes...)>& __y) _NOEXCEPT {
+   return __x.swap(__y);
+ }
++
++#  if _LIBCPP_STD_VER >= 20
++template <class _Rp, class... _ArgTypes, class _Tp>
++struct fits_inline_storage<function<_Rp(_ArgTypes...)>, _Tp>
++    : bool_constant<
++#    ifndef _LIBCPP_ABI_OPTIMIZED_FUNCTION
++          __function::__value_func_fits_inline<decay_t<_Tp>, __function::__func<decay_t<_Tp>, _Rp(_ArgTypes...)>>
++#    else
++          __function::__use_small_storage<decay_t<_Tp>>::value
++#    endif
++          > {
++  using _Vt = decay_t<_Tp>;
++  static_assert(is_object_v<_Vt>,
++                "std::fits_inline_storage<std::function, T>: decay_t<T> must be an object type");
++  static_assert(sizeof(_Vt) > 0, "std::fits_inline_storage<std::function, T>: decay_t<T> must be complete");
++  static_assert(is_copy_constructible_v<_Vt>,
++                "std::fits_inline_storage<std::function, T>: stored type must be copy constructible");
++  static_assert(__is_invocable_r<_Rp, _Vt&, _ArgTypes...>::value,
++                "std::fits_inline_storage<std::function, T>: stored type must be invocable as R(Args...)");
++};
++#  endif
+ 
+ _LIBCPP_END_NAMESPACE_STD
+ 
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/__type_traits/fits_inline_storage.h libcxx/include/__type_traits/fits_inline_storage.h
+--- libcxx/include/__type_traits/fits_inline_storage.h	1970-01-01 10:00:00
++++ libcxx/include/__type_traits/fits_inline_storage.h	2026-12-31 15:06:34
+@@ -0,0 +1,36 @@
++//===----------------------------------------------------------------------===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#ifndef _LIBCPP___TYPE_TRAITS_FITS_INLINE_STORAGE_H
++#define _LIBCPP___TYPE_TRAITS_FITS_INLINE_STORAGE_H
++
++#include <__config>
++#include <__type_traits/integral_constant.h>
++
++#if !defined(_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER)
++#  pragma GCC system_header
++#endif
++
++_LIBCPP_BEGIN_NAMESPACE_STD
++
++#if _LIBCPP_STD_VER >= 20
++
++template <class _Wrapper, class _Tp>
++struct fits_inline_storage {
++  static_assert(sizeof(_Wrapper) == 0,
++                "std::fits_inline_storage: Wrapper is not a supported owning wrapper");
++};
++
++template <class _Wrapper, class _Tp>
++inline constexpr bool fits_inline_storage_v = fits_inline_storage<_Wrapper, _Tp>::value;
++
++#endif // _LIBCPP_STD_VER >= 20
++
++_LIBCPP_END_NAMESPACE_STD
++
++#endif // _LIBCPP___TYPE_TRAITS_FITS_INLINE_STORAGE_H
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/any libcxx/include/any
+--- libcxx/include/any	2026-12-31 14:49:30
++++ libcxx/include/any	2026-12-31 15:11:57
+@@ -92,6 +92,8 @@
+ #  include <__type_traits/conjunction.h>
+ #  include <__type_traits/decay.h>
+ #  include <__type_traits/enable_if.h>
++#  include <__type_traits/fits_inline_storage.h>
++#  include <__type_traits/is_object.h>
+ #  include <__type_traits/is_constructible.h>
+ #  include <__type_traits/is_function.h>
+ #  include <__type_traits/is_nothrow_constructible.h>
+@@ -551,6 +553,17 @@
+ }
+ 
+ #  endif // _LIBCPP_STD_VER >= 17
++
++#  if _LIBCPP_STD_VER >= 20
++template <class _Tp>
++struct fits_inline_storage<any, _Tp> : bool_constant<__any_imp::_IsSmallObject<decay_t<_Tp>>::value> {
++  using _Vt = decay_t<_Tp>;
++  static_assert(is_object_v<_Vt>, "std::fits_inline_storage<std::any, T>: decay_t<T> must be an object type");
++  static_assert(sizeof(_Vt) > 0, "std::fits_inline_storage<std::any, T>: decay_t<T> must be complete");
++  static_assert(is_copy_constructible_v<_Vt>,
++                "std::fits_inline_storage<std::any, T>: stored type must be copy constructible");
++};
++#  endif
+ 
+ _LIBCPP_END_NAMESPACE_STD
+ 
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/module.modulemap.in libcxx/include/module.modulemap.in
+--- libcxx/include/module.modulemap.in	2026-12-31 14:49:30
++++ libcxx/include/module.modulemap.in	2026-12-31 15:06:45
+@@ -146,6 +146,7 @@
+       header "__type_traits/is_const.h"
+       export std_core.type_traits.integral_constant
+     }
++    module fits_inline_storage                     { header "__type_traits/fits_inline_storage.h" }
+     module is_constant_evaluated {
+       header "__type_traits/is_constant_evaluated.h"
+       export std_core.type_traits.integral_constant
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/type_traits libcxx/include/type_traits
+--- libcxx/include/type_traits	2026-12-31 14:49:30
++++ libcxx/include/type_traits	2026-12-31 15:06:35
+@@ -550,6 +550,7 @@
+ 
+ #  if _LIBCPP_STD_VER >= 20
+ #    include <__type_traits/common_reference.h>
++#    include <__type_traits/fits_inline_storage.h>
+ #    include <__type_traits/is_constant_evaluated.h>
+ #    include <__type_traits/type_identity.h>
+ #    include <__type_traits/unwrap_ref.h>
+diff -ruN -x __config_site -x __assertion_handler libcxx/include/version libcxx/include/version
+--- libcxx/include/version	2026-12-31 14:49:30
++++ libcxx/include/version	2026-12-31 15:12:16
+@@ -115,6 +115,7 @@
+ __cpp_lib_flat_set                                      202511L <flat_set>
+ __cpp_lib_format                                        202110L <format>
+ __cpp_lib_format_path                                   202403L <filesystem>
++__cpp_lib_fits_inline_storage                           202612L <type_traits> <any> <functional>
+ __cpp_lib_format_ranges                                 202207L <format>
+ __cpp_lib_format_uchar                                  202311L <format>
+ __cpp_lib_formatters                                    202302L <stacktrace> <thread>
+@@ -414,6 +415,7 @@
+ # define __cpp_lib_constexpr_complex                    201711L
+ # define __cpp_lib_constexpr_dynamic_alloc              201907L
+ # define __cpp_lib_constexpr_functional                 201907L
++# define __cpp_lib_fits_inline_storage                  202612L
+ # define __cpp_lib_constexpr_iterator                   201811L
+ # define __cpp_lib_constexpr_memory                     201811L
+ # define __cpp_lib_constexpr_numeric                    201911L

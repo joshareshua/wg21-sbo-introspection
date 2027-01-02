@@ -8,7 +8,7 @@ std::fits_inline_storage_v<Wrapper, T>
 
 These examples show how the trait would be used. They do **not** claim a performance improvement, a latency number, or an adoption rate. Whether a given `static_assert` holds depends on the standard library, version, platform, and ABI.
 
-The trait is not implemented in this repository. The snippets are illustrative.
+The snippets below keep the proposed `std::` spelling. This repository implements a standalone prototype as `sbo::fits_inline_storage_v`. An experimental libc++ patch provides the `std::` spelling for one tested LLVM 22.1.8 configuration. The snippets remain usage sketches. A `true` or `false` result in a comment is an implementation-specific observation, not a portable requirement.
 
 Semantics used below are the refined Stage 2 recommendations in `api_design.md`:
 
