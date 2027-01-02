@@ -43,6 +43,10 @@
 [Bb]uild-*/
 cmake-build-*/
 
+# Local libc++ source checkout used to produce and test the integration patch
+third_party/llvm-project/
+third_party/libcxx-patched/
+
 # CMake generated files
 CMakeFiles/
 CMakeCache.txt

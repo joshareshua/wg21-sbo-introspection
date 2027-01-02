@@ -200,7 +200,7 @@ Decay is part of stored-type normalization. It is not a claim that every express
 | `Wrapper` | Stored-type requirements on `VT` |
 | --- | --- |
 | `std::function<R(Args...)>` | `VT` is copy-constructible, and `VT&` is invocable with `R(Args...)` in the sense of the `function` constructor constraint |
-| `std::any` | `VT` is copy-constructible, and `VT` is not `any` or `in_place_type_t` |
+| `std::any` | `VT` is a complete copy-constructible object type. Nested `std::any` and `in_place_type_t` specializations are valid stored types when construction is in-place. The converting constructor excludes those source types; that exclusion is a constructibility rule, not a stored-type rule. |
 | `std::move_only_function<Sig>` | `VT` satisfies `is-callable-from` for `Sig` |
 | `std::copyable_function<Sig>` | `VT` is copy-constructible and satisfies `is-callable-from` for `Sig` |
 
@@ -217,6 +217,8 @@ The trait does **not** require:
 Those are constructibility or runtime questions. Users who need them combine the trait with `is_constructible`, `is_invocable`, or the constructor itself.
 
 This resolves the earlier inconsistency in which well-formedness was described both as “the distinguished constructor would be ill-formed” and as a stored-type query. Constructor well-formedness depends on arguments and value categories. The trait depends on the stored type.
+
+**Correction (2026-12-31, Stage 3 review).** The earlier table treated nested `std::any` and `in_place_type_t` as invalid `std::any` stored types because the converting constructor excludes those source types. That mixed constructibility with stored-type eligibility. In-place construction can store both types. The trait therefore accepts them when they are complete copy-constructible object types, and reports where a successfully stored object of that type lives. Forwarding construction from `std::any` still copies the wrapper rather than storing a nested `std::any`. That constructor behaviour is outside the trait.
 
 ### 4.4 Existing ISO requirements that the proposal does not treat as already sufficient
 
@@ -430,4 +432,4 @@ This proposal does not standardize the predicates themselves.
 
 The recommended API remains the free trait and `_v` helper. The recommended semantics remain a two-sided, implementation-defined query on the decayed stored type.
 
-Stage 3 should not start until this refined design has been reviewed and explicitly approved.
+**Stage 3/4 note (2026-12-31).** Later implementation work kept this API. Nested `std::any` and `in_place_type_t` are accepted as stored types, as recorded in Section 4.3. Implementation evidence, unsupported configurations, and remaining questions are in `implementation_notes.md` and `implementation_results.md`. This note is still the design record; it is not the WG21 paper.

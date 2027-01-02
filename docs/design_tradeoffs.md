@@ -440,3 +440,17 @@ Recommended practice already uses allocation wording. The proposed trait uses st
 ## 12. Cross-cutting tradeoff: expose the predicate, do not republish the rules
 
 A paper that specified size, alignment, and nothrow-move as the eligibility rule would disagree with existing libraries. The recommended specification talks about where the target object is stored. Each implementation maps that specification onto the predicate it already uses, for every covered operation.
+
+---
+
+## 13. Stage 3/4 implementation evidence
+
+The later prototype kept the Stage 2 recommendations: free trait, `_v` helper, decay of `T`, ill-formed invalid queries, and two-sided location semantics.
+
+Measured support for those choices, limited to the executed configurations:
+
+- libc++ `std::any` and `std::function`, and libstdc++ `std::any`, `std::function`, `std::move_only_function`, and `std::copyable_function`, used one storage decision across the covered operations that were observed.
+- The same stored type can be inline in one wrapper and external in another wrapper of the same library. A portable size rule would hide that.
+- No executed counterexample required weakening the two-sided guarantee to one-sided `false`.
+
+Unsupported or unexecuted configurations, including MSVC, libc++ `move_only_function`, and libc++ ABI v2 `std::function`, are listed in `implementation_results.md`. Those gaps are not evidence for or against the two-sided rule.
